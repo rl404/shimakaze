@@ -522,6 +522,7 @@ func (m *Mongo) GetCharacter3DModelers(ctx context.Context) ([]string, int, erro
 
 // GetVideos to get videos.
 func (m *Mongo) GetVideos(ctx context.Context, data entity.GetVideosRequest) ([]entity.VtuberVideo, int, int, error) {
+	indexMatchStage := bson.D{}
 	unwindStage := bson.D{{Key: "$unwind", Value: "$channels"}}
 	unwindStage2 := bson.D{{Key: "$unwind", Value: "$channels.videos"}}
 	projectStage := bson.D{{Key: "$project", Value: bson.M{
@@ -547,23 +548,29 @@ func (m *Mongo) GetVideos(ctx context.Context, data entity.GetVideosRequest) ([]
 	countStage := bson.D{{Key: "$count", Value: "count"}}
 
 	if data.StartDate != nil {
-		matchStage = m.addMatch(matchStage, "video_start_date", bson.M{"$gte": bson.NewDateTimeFromTime(*data.StartDate)})
+		startDate := bson.M{"$gte": bson.NewDateTimeFromTime(*data.StartDate)}
+		indexMatchStage = m.addMatch(indexMatchStage, "channels.videos.start_date", startDate)
+		matchStage = m.addMatch(matchStage, "video_start_date", startDate)
 	}
 
 	if data.EndDate != nil {
-		matchStage = m.addMatch(matchStage, "video_start_date", bson.M{"$lte": bson.NewDateTimeFromTime(*data.EndDate)})
+		endDate := bson.M{"$lte": bson.NewDateTimeFromTime(*data.EndDate)}
+		indexMatchStage = m.addMatch(indexMatchStage, "channels.videos.start_date", endDate)
+		matchStage = m.addMatch(matchStage, "video_start_date", endDate)
 	}
 
 	if data.IsFinished != nil {
 		key := map[bool]string{false: "$eq", true: "$ne"}
-		matchStage = m.addMatch(matchStage, "video_end_date", bson.M{key[*data.IsFinished]: nil})
+		isFinished := bson.M{key[*data.IsFinished]: nil}
+		indexMatchStage = m.addMatch(indexMatchStage, "channels.videos.end_date", isFinished)
+		matchStage = m.addMatch(matchStage, "video_end_date", isFinished)
 	}
 
 	if data.Limit > 0 {
 		limitStage = append(limitStage, bson.E{Key: "$limit", Value: data.Limit})
 	}
 
-	cursor, err := m.db.Aggregate(ctx, m.getPipeline(unwindStage, unwindStage2, projectStage, matchStage, sortStage, skipStage, limitStage))
+	cursor, err := m.db.Aggregate(ctx, m.getPipeline(indexMatchStage, unwindStage, unwindStage2, projectStage, matchStage, sortStage, skipStage, limitStage))
 	if err != nil {
 		return nil, 0, http.StatusInternalServerError, stack.Wrap(ctx, err, errors.ErrInternalDB)
 	}
@@ -592,7 +599,7 @@ func (m *Mongo) GetVideos(ctx context.Context, data entity.GetVideosRequest) ([]
 		}
 	}
 
-	cntCursor, err := m.db.Aggregate(ctx, m.getPipeline(unwindStage, unwindStage2, projectStage, matchStage, countStage))
+	cntCursor, err := m.db.Aggregate(ctx, m.getPipeline(indexMatchStage, unwindStage, unwindStage2, projectStage, matchStage, countStage))
 	if err != nil {
 		return nil, 0, http.StatusInternalServerError, stack.Wrap(ctx, err, errors.ErrInternalDB)
 	}

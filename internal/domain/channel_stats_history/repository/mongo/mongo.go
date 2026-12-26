@@ -55,14 +55,15 @@ func (m *Mongo) Get(ctx context.Context, data entity.GetRequest) ([]entity.Chann
 	}
 	defer c.Close(ctx)
 
-	var histories []entity.ChannelStats
-	for c.Next(ctx) {
-		var history channelStats
-		if err := c.Decode(&history); err != nil {
-			return nil, http.StatusInternalServerError, stack.Wrap(ctx, err, errors.ErrInternalDB)
-		}
-		histories = append(histories, history.toEntity())
+	var histories []channelStats
+	if err := c.All(ctx, &histories); err != nil {
+		return nil, http.StatusInternalServerError, stack.Wrap(ctx, err, errors.ErrInternalDB)
 	}
 
-	return histories, http.StatusOK, nil
+	res := make([]entity.ChannelStats, len(histories))
+	for i, h := range histories {
+		res[i] = h.toEntity()
+	}
+
+	return res, http.StatusOK, nil
 }
